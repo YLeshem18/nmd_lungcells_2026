@@ -58,8 +58,6 @@ that cell type's donors:
 - "**change in productive**" always means the **adjusted** measure (`custom` in log space, or
   `prod_shift_adj` / `dprod_adj` in CPM space) — i.e. the unproductive surge is removed.
 - Main figures show **NMD vs non-NMD**. The **uncertain ("unsure")** group is set aside to the supplement.
-- FB is treated as **provisional** (smaller effect sizes; fails part of the reproducibility battery) and
-  is excluded from the mechanism / Kitagawa summaries, which use AT2 / LAE / MV.
 - Every data-shaping step prints a `cat()` summary so the numbers are auditable inline.
 
 ```{r params}
@@ -189,11 +187,10 @@ kitagawa_decomp <- function(df){
     driver = ifelse(abs(composition) > abs(level), "composition-dominated", "level-dominated"))
 }
 
-# Kitagawa decomposition on significant NMD genes, built once (FB excluded: provisional CT).
+# Kitagawa decomposition on significant NMD genes, built once.
 # References prod_dir_mashr and base, which are created in later steps (resolved at call time).
-kit_nmd_table <- function(exclude_fb = TRUE){
+kit_nmd_table <- function(){
   d <- prod_dir_mashr %>% dplyr::filter(dir %in% c("up","down"), gene_category=="NMD")
-  if (exclude_fb) d <- d %>% dplyr::filter(ct != "FB")
   d %>% dplyr::left_join(base %>% dplyr::select(ct, gene_id, prodCPM_DMSO, prodCPM_SMG_raw,
                           unprodCPM_DMSO, unprodCPM_SMG), by=c("ct","gene_id")) %>%
     kitagawa_decomp()
@@ -977,7 +974,7 @@ p_batt <- ggplot(long, aes(ct, test, fill=pass)) +
                     labels=c(`TRUE`="meets criterion", `FALSE`="fails criterion"), name=NULL) +
   scale_x_discrete(position="top") +
   labs(title="Reproducibility of the productive (non-NMD) output response",
-       subtitle="Four retained tests; pass criterion in each row label. FB is the provisional cell type.",
+       subtitle="Four retained tests; pass criterion in each row label.",
        x=NULL, y=NULL) +
   theme_minimal(base_size=12) +
   theme(panel.grid=element_blank(), axis.text.x.top=element_text(face="bold",size=12),
@@ -1662,7 +1659,7 @@ print(ggplot(pd_sum, aes(gene_category, median_custom, colour=gene_category)) +
 ## S5 — Kitagawa on all significant NMD genes (FB excluded)
 
 ```{r kitagawa-on-all}
-# General Kitagawa result: all significant NMD genes (up or down), mashr-called (AT2/LAE/MV)
+# General Kitagawa result: all significant NMD genes (up or down), mashr-called
 kit_nmd_table() %>% dplyr::count(driver) %>% dplyr::mutate(pct = round(100*n/sum(n),1))
 ```
 
@@ -1706,11 +1703,11 @@ mech <- cmp_di %>% dplyr::filter(prod_down) %>%
 print(mech, row.names=FALSE)
 ```
 
-## S6b — Down-arm mechanism split (transcriptional vs composition; AT2/LAE/MV)
+## S6b — Down-arm mechanism split (transcriptional vs composition)
 
 ```{r down-arm-mechanism}
-# classify productive-down genes once (FB excluded: provisional CT)
-pd_mech <- prod_dir_mashr %>% dplyr::filter(dir=="down", ct != "FB") %>%
+# classify productive-down genes once
+pd_mech <- prod_dir_mashr %>% dplyr::filter(dir=="down", ct %in% CELL_TYPES) %>%
   dplyr::left_join(base %>% dplyr::select(ct,gene_id,prodfrac_DMSO,prodfrac_SMG), by=c("ct","gene_id")) %>%
   dplyr::left_join(sr_long %>% dplyr::select(ct,gene_id,sr_logFC), by=c("ct","gene_id")) %>%
   classify_mech("down")
@@ -1719,16 +1716,20 @@ print(pd_mech %>% dplyr::count(mechanism) %>% dplyr::mutate(pct = round(100*n/su
 
 trans_g    <- pd_mech %>% dplyr::filter(mechanism=="transcriptional") %>% dplyr::pull(gene_id) %>% unique()
 comp_g     <- pd_mech %>% dplyr::filter(mechanism=="composition")     %>% dplyr::pull(gene_id) %>% unique()
-universe_g <- unique(prod_dir_mashr$gene_id[prod_dir_mashr$ct != "FB"])
+universe_g <- unique(prod_dir_mashr$gene_id[prod_dir_mashr$ct %in% CELL_TYPES])
 cat(sprintf("transcriptional=%d | composition=%d | universe=%d\n", length(trans_g), length(comp_g), length(universe_g)))
 cat("\nTheme enrichment: transcriptional vs composition productive-down genes\n")
 print(theme_enrichment(trans_g, comp_g, universe_g), row.names=FALSE)
-if (exists("run_bp")) { run_bp(universe_g, trans_g, "TRANSCRIPTIONAL productive-down (GO BP)")
-                        run_bp(universe_g, comp_g,  "COMPOSITION productive-down (GO BP)") }
+if (exists("run_bp")) {
+  tb_trans <- run_bp(universe_g, trans_g, "TRANSCRIPTIONAL productive-down (GO BP)")
+  tb_comp  <- run_bp(universe_g, comp_g,  "COMPOSITION productive-down (GO BP)")
+  fwrite(tb_trans, file.path(OUT_DIR, paste0("down_pathways_transcriptional_", DATE_STAMP, ".csv")))
+  fwrite(tb_comp,  file.path(OUT_DIR, paste0("down_pathways_composition_",     DATE_STAMP, ".csv")))
+}
 ```
 
 ```{r kitagawa-proof}
-# Kitagawa driver split by direction (AT2/LAE/MV)
+# Kitagawa driver split by direction
 kit_nmd_table() %>% dplyr::count(dir, driver) %>%
   dplyr::group_by(dir) %>% dplyr::mutate(pct=round(100*n/sum(n),1)) %>% dplyr::ungroup()
 ```
@@ -1736,8 +1737,8 @@ kit_nmd_table() %>% dplyr::count(dir, driver) %>%
 ## S7 — Up-arm mechanism split + decomposition + theme enrichment
 
 ```{r up-arm-stuff}
-## ---- 1) mechanism classification of productive-UP genes (AT2/LAE/MV) ----
-pu <- prod_dir_mashr %>% dplyr::filter(dir=="up", ct != "FB") %>%
+## ---- 1) mechanism classification of productive-UP genes ----
+pu <- prod_dir_mashr %>% dplyr::filter(dir=="up", ct %in% CELL_TYPES) %>%
   dplyr::left_join(base %>% dplyr::select(ct,gene_id,prodfrac_DMSO,prodfrac_SMG), by=c("ct","gene_id")) %>%
   dplyr::left_join(sr_long %>% dplyr::select(ct,gene_id,sr_logFC), by=c("ct","gene_id")) %>%
   classify_mech("up")
@@ -1752,7 +1753,7 @@ print(kit_nmd_table() %>% dplyr::filter(dir=="up") %>%
 ## ---- 3) theme enrichment: transcriptional-up vs composition-up ----
 trans_g    <- pu %>% dplyr::filter(mechanism=="transcriptional") %>% dplyr::pull(gene_id) %>% unique()
 comp_g     <- pu %>% dplyr::filter(mechanism=="composition")     %>% dplyr::pull(gene_id) %>% unique()
-universe_g <- unique(prod_dir_mashr$gene_id[prod_dir_mashr$ct != "FB"])
+universe_g <- unique(prod_dir_mashr$gene_id[prod_dir_mashr$ct %in% CELL_TYPES])
 cat(sprintf("\ntranscriptional-up=%d | composition-up=%d | universe=%d\n", length(trans_g), length(comp_g), length(universe_g)))
 # up arm adds the NF-kB set to the shared theme list
 sets_up <- c(THEME_SETS, list("NF-kB/TNFA (GO)" = go_to_symbols(c("GO:0051092","GO:0034612"))))
