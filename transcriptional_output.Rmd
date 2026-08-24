@@ -435,6 +435,83 @@ rm(dge_filt)
 
 ```
 
+## Fraction Lost Among NMD Susceptible Isoforms
+
+The boxplot above pools every filtered isoform that lost output, with no NMD
+susceptibility filter, so it does not support a statement restricted to NMD
+susceptible isoforms. This repeats it on the mashr-defined NMD susceptible set.
+
+NMD susceptible is the isoform-level mashr up-call — `lfsr < 0.05` with a
+positive posterior mean, i.e. the `nmd_responsive` flag in
+`nmd_mashr_die_<ct>_2026.3.10.csv` — applied **per cell type**, so an isoform
+counts only where it is actually called.
+
+The reported unit is one value per isoform: average $f_{i,d}$ over that cell
+type's matched donors, then summarise across isoforms. This is `avg_lost`'s unit,
+not the isoform-donor rows the plot above uses. Per isoform is the right unit
+here because the claim is about a population of isoforms, and because it weights
+each isoform once rather than giving LAE isoforms extra weight for its fourth
+donor.
+
+```{r boxplot-isoform-nmd, fig.width=10, fig.height=6}
+DIE_DIR     <- file.path(BASE, "long_read/mashr")
+DIE_PATTERN <- c(AT2 = "^nmd_mashr_die_at2?_.*\\.csv$",   # tolerate _at_ or _at2_
+                 LAE = "^nmd_mashr_die_dd_.*\\.csv$",
+                 FB  = "^nmd_mashr_die_fb_.*\\.csv$",
+                 MV  = "^nmd_mashr_die_mv_.*\\.csv$")
+
+nmd_sets <- lapply(CT_KEEP, function(ct_i) {
+  f <- list.files(DIE_DIR, DIE_PATTERN[[ct_i]], full.names = TRUE)
+  stopifnot("no isoform-level mashr DIE file for this cell type" = length(f) >= 1)
+  d <- read.csv(f[which.max(file.mtime(f))], stringsAsFactors = FALSE)
+  d$txid[d$nmd_responsive %in% c(TRUE, "TRUE", 1)]
+})
+names(nmd_sets) <- CT_KEEP
+cat("mashr NMD susceptible isoforms per cell type:\n")
+print(vapply(nmd_sets, length, integer(1)))
+
+# Same two filters as boxplot-isoform, plus the per-cell-type NMD call.
+nmd_rows <- results_all %>%
+  filter(frac_lost > 0, txid %in% filt_isoforms) %>%
+  filter(mapply(function(t, c) t %in% nmd_sets[[c]], txid, ct))
+
+# One value per isoform: mean over that cell type's matched donors.
+nmd_iso <- nmd_rows %>%
+  group_by(ct, txid) %>%
+  summarise(mean_frac_lost = mean(frac_lost), .groups = "drop")
+
+p_isoform_nmd <- ggplot(nmd_iso, aes(x = ct, y = mean_frac_lost, fill = ct)) +
+  geom_boxplot(alpha = 0.7, outlier.size = 0.3, outlier.alpha = 0.3) +
+  labs(title    = "Fraction Lost To NMD — NMD Susceptible Isoforms",
+       subtitle = "mean over matched donors, one value per isoform",
+       x = "Cell Type", y = "Fraction Lost To NMD") +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none",
+        plot.title      = element_text(face = "bold"),
+        plot.subtitle   = element_text(color = "grey40"))
+print(p_isoform_nmd)
+
+ggsave(file.path(OUTPUT_DIR, "isoform_frac_lost_boxplot_nmd.png"),
+       p_isoform_nmd, width = 10, height = 6, dpi = 300, bg = "white")
+
+nmd_stats <- nmd_iso %>%
+  group_by(ct) %>%
+  summarise(n      = n(),
+            Q1     = round(100 * quantile(mean_frac_lost, 0.25), 1),
+            median = round(100 * median(mean_frac_lost),         1),
+            Q3     = round(100 * quantile(mean_frac_lost, 0.75), 1),
+            .groups = "drop") %>%
+  arrange(match(ct, CT_KEEP))
+print(as.data.frame(nmd_stats))
+
+# The sentence in Section 3 quotes these as min-max across the four cell types.
+cat(sprintf("\nAmong NMD susceptible isoforms: median %.0f-%.0f%%, IQR %.0f-%.0f%%\n",
+            min(nmd_stats$median), max(nmd_stats$median),
+            min(nmd_stats$Q1),     max(nmd_stats$Q3)))
+
+write.csv(nmd_stats, file.path(OUTPUT_DIR, "ptl_iso_nmd_stats.csv"), row.names = FALSE)
+```
+
 ## Top 10 Isoforms By Mean % Lost
 
 ```{r top10}
