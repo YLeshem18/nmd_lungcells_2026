@@ -12,10 +12,15 @@
 # Usage: Rscript make_panels.R [DATA_DIR] [OUT_DIR] [REPO_DIR]
 # =====================================================================
 
+# 2026-11-16: dependency trim. tidyr (pivot_longer -> data.table melt),
+# patchwork (-> cowplot) and magick (only needed by the removed panel F) are
+# gone, so this runs on a stock R install. hexbin is still needed by panel A's
+# geom_hex; without it panel A falls back to geom_bin2d and says so.
 suppressPackageStartupMessages({
-  library(data.table); library(dplyr); library(tidyr); library(tibble)
-  library(ggplot2); library(scales); library(patchwork); library(magick)
+  library(data.table); library(dplyr); library(tibble)
+  library(ggplot2); library(scales); library(cowplot)
 })
+HAVE_HEXBIN <- requireNamespace("hexbin", quietly = TRUE)
 select <- dplyr::select; filter <- dplyr::filter; rename <- dplyr::rename
 options(bitmapType = "cairo")
 
@@ -31,15 +36,20 @@ LFSR_THR  <- 0.05
 code2disp <- c(at = "AT2", at2 = "AT2", dd = "LAE", lae = "LAE", fb = "FB", mv = "MV")
 
 # ---- theme: clean, no frame, two fonts ----
-THEME <- theme_classic(base_size = 13) +
-  theme(axis.title   = element_text(size = 14),
-        axis.text    = element_text(size = 11),
-        axis.line    = element_line(linewidth = 0.4),
-        legend.text  = element_text(size = 10),
-        legend.title = element_text(size = 11),
-        legend.key.size = unit(0.40, "cm"),
+# R2-9 ("All axis labels in all figures need to be made larger. Most of the text
+# within the figures is illegible."): every size below raised. Panels render at
+# 6x4 in and are then placed in a 12x12 in composite, so on-page text was
+# ~0.5x these nominal sizes. Previous values: base 13, title 14, text 11,
+# legend 10/11, strip 13.
+THEME <- theme_classic(base_size = 15) +
+  theme(axis.title   = element_text(size = 17),
+        axis.text    = element_text(size = 14),
+        axis.line    = element_line(linewidth = 0.45),
+        legend.text  = element_text(size = 13),
+        legend.title = element_text(size = 14),
+        legend.key.size = unit(0.46, "cm"),
         strip.background = element_blank(),
-        strip.text   = element_text(face = "bold", size = 13),
+        strip.text   = element_text(face = "bold", size = 15),
         plot.title    = element_blank(),
         plot.subtitle = element_blank(),
         plot.margin   = margin(4, 6, 4, 6))
@@ -80,9 +90,9 @@ panelA <- function(){
   rs <- mean(vapply(seq_len(ncol(cs1)), function(i) cor(cs1[,i],cl1[,i],method="spearman"), numeric(1)))
   pd <- data.frame(short=as.vector(cs1), long=as.vector(cl1))
   ggplot(pd, aes(short, long)) +
-    geom_hex(bins = 55) +
+    (if (HAVE_HEXBIN) geom_hex(bins = 55) else geom_bin2d(bins = 55)) +
     scale_fill_gradientn(colors=c("white","lightblue","blue","darkblue","red"), trans="log10", name="Count") +
-    annotate("text", x=min(pd$short), y=max(pd$long), hjust=0, vjust=1, size=3.6,
+    annotate("text", x=min(pd$short), y=max(pd$long), hjust=0, vjust=1, size=4.4,
              label=sprintf("Spearman = %.3f\nPearson = %.3f", rs, rp)) +
     labs(x="Short-Read Gene log2(CPM)", y="Long-Read Gene log2(CPM)") +
     guides(fill = guide_colourbar(barwidth=unit(0.35,"cm"), barheight=unit(2.6,"cm"))) +
@@ -102,27 +112,57 @@ panelB <- function(){
     rownames(dge$counts)[rowSums(dge$counts[,idx,drop=FALSE])>0] }); names(ct_iso) <- cts
   il <- rbindlist(lapply(names(ct_iso), function(c) data.table(iso=ct_iso[[c]], ct=c)))
   spec <- il[, .(n=uniqueN(ct)), by=iso][n==1, iso]
-  us <- data.frame(ct=names(ct_iso), n_total=sapply(ct_iso,length),
-                   n_specific=sapply(ct_iso,function(x) sum(x %in% spec))) %>%
-    mutate(n_shared=n_total-n_specific) %>%
-    pivot_longer(c(n_shared,n_specific), names_to="category", values_to="n") %>%
-    mutate(category=ifelse(category=="n_specific","Cell-Type-Specific","Shared (2+)"))
-  ord <- us %>% group_by(ct) %>% summarise(t=sum(n),.groups="drop") %>% arrange(desc(t)) %>% pull(ct)
-  us$ct <- factor(us$ct, levels=ord)
-  fv <- c("Cell-Type-Specific"="#F4A582","Shared (2+)"="#2166AC")
-  ymax <- max(tapply(us$n, us$ct, sum)); brk <- floor(min(tapply(us$n[us$category=="Shared (2+)"], us$ct[us$category=="Shared (2+)"], sum)))*0.985
+  ud <- data.table(ct=names(ct_iso), n_total=sapply(ct_iso,length),
+                   n_specific=sapply(ct_iso,function(x) sum(x %in% spec)))
+  ud[, n_shared := n_total - n_specific]
+  us <- as.data.frame(melt(ud[, .(ct, n_shared, n_specific)], id.vars="ct",
+                           variable.name="category", value.name="n")) %>%
+    # TERMINOLOGY (2026-11-16): was "Cell-Type-Specific". The manuscript calls
+    # this quantity "cell type-restricted" (detected in only one cell type under
+    # DMSO) and reserves "cell type-specific" for the NMD CALLS in panel E. Two
+    # different quantities were sharing one label, which is part of what R1
+    # found confusing about 1B/1E.
+    mutate(category=ifelse(category=="n_specific","Cell type-restricted","Shared (2+ cell types)"))
+  # ORDER (2026-11-16): was arrange(desc(total)), giving LAE/MV/AT2/FB -- the only
+  # panel in Figure 1 not in CT_LEVELS order. Now matches A, C, D and E.
+  us$ct <- factor(us$ct, levels=CT_LEVELS)
+  fv <- c("Cell type-restricted"="#F4A582","Shared (2+ cell types)"="#2166AC")
+  shared_tot <- tapply(us$n[us$category=="Shared (2+ cell types)"],
+                       us$ct[us$category=="Shared (2+ cell types)"], sum)
+  brk <- floor(min(shared_tot, na.rm=TRUE))*0.985
+  # R1-m6d: mark the total expressed isoforms per cell type -- these are the
+  # Fig 1B numbers quoted in Results, and previously only the two stacked
+  # segments were labelled, never their sum.
+  tot_b <- data.frame(ct=factor(ud$ct, CT_LEVELS), n_total=ud$n_total)
+  ymax_b <- max(tot_b$n_total)
   top <- ggplot(us, aes(ct,n,fill=category)) + geom_col(alpha=.85) +
-    geom_text(aes(label=comma(n)), position=position_stack(vjust=.5), size=3) +
+    geom_text(aes(label=comma(n)), position=position_stack(vjust=.5), size=3.7) +
+    geom_text(data=tot_b, aes(ct, n_total, label=comma(n_total)), inherit.aes=FALSE,
+              vjust=-0.55, size=3.9, fontface="bold", colour="grey15") +
     scale_fill_manual(values=fv) + scale_y_continuous(labels=comma) +
-    coord_cartesian(ylim=c(brk,NA)) + labs(y=NULL,x=NULL,fill=NULL) +
+    coord_cartesian(ylim=c(brk, ymax_b*1.035)) + labs(y=NULL,x=NULL,fill=NULL) +
     THEME + theme(legend.position="top", axis.text.x=element_blank(), axis.ticks.x=element_blank(),
                   axis.line.x=element_blank(), panel.grid=element_blank())
   bot <- ggplot(us, aes(ct,n,fill=category)) + geom_col(alpha=.85) +
-    scale_fill_manual(values=fv) + scale_y_continuous(labels=comma) +
+    scale_fill_manual(values=fv) +
+    # explicit breaks: the lower segment of the broken axis is only a quarter of
+    # the panel height, so the default 0/20,000/40,000 ticks collided once R2-9
+    # raised the tick-label size.
+    scale_y_continuous(labels=comma, breaks=c(0, 40000)) +
     coord_cartesian(ylim=c(0, brk*0.45)) + labs(x="Cell Type", y=NULL, fill=NULL) +
     THEME + theme(legend.position="none", panel.grid=element_blank())
-  (top / bot) + plot_layout(heights=c(3,1)) &
-    theme(plot.margin=margin(2,4,2,4))
+  stack <- cowplot::plot_grid(top, bot, ncol = 1, rel_heights = c(3, 1),
+                              align = "v", axis = "lr")
+  # R1-m4 "Please label the y axis in Fig 1B." The axis is broken across two
+  # stacked plots, so neither can carry the title on its own without sitting
+  # off-centre. One rotated title spans both.
+  cowplot::ggdraw() +
+    cowplot::draw_plot(stack, x = 0.072, y = 0, width = 0.928, height = 1) +
+    # two lines: at 17 pt the single-line string is ~4.0 in long and a 4 in
+    # panel clipped both ends of it.
+    cowplot::draw_label("Number of expressed\nisoforms",
+                        x = 0.040, y = 0.5, angle = 90, size = 17,
+                        lineheight = 0.95)
 }
 
 # =====================================================================
@@ -138,8 +178,21 @@ panelC <- function(){
   d[, status := fifelse(logFC>0 & adj.P.Val<LFSR_THR, "NMD susceptible",
                 fifelse(logFC<0 & adj.P.Val<LFSR_THR, "Other Significant", "Not significant"))]
   d$status <- factor(d$status, levels=c("NMD susceptible","Other Significant","Not significant"))
+  # R1-m6d "Please mark the relevant numbers in the figures whenever possible":
+  # the per-cell-type NMD susceptible isoform counts are quoted in the text and
+  # in Table 2, so print them on the volcano they come from.
+  nlab <- d[status=="NMD susceptible", .(n=.N), by=ct]
+  nlab[, lab := paste0("n = ", comma(n))]
+  cat("  [C] NMD susceptible per cell type:",
+      paste(nlab$ct, comma(nlab$n), collapse="; "), "\n")
   ggplot(d, aes(logFC, -log10(adj.P.Val+1e-300), color=status)) +
     geom_point(alpha=.5, size=.5) + facet_wrap(~ct, ncol=2) +
+    # top-LEFT, on a white label: every volcano's points sit on the right, so a
+    # top-right annotation landed on top of the LAE cloud.
+    geom_label(data=nlab, aes(x=-Inf, y=Inf, label=lab), inherit.aes=FALSE,
+               hjust=-0.10, vjust=1.25, size=3.8, fontface="bold",
+               colour="#2B5D7D", fill="white", alpha=0.85,
+               label.size=0, label.padding=unit(0.12,"lines")) +
     scale_color_manual(values=c("NMD susceptible"="steelblue","Other Significant"="coral","Not significant"="gray70")) +
     coord_cartesian(ylim=c(0,50)) +
     geom_hline(yintercept=-log10(LFSR_THR), linetype=2, color="black") +
@@ -174,7 +227,9 @@ panelDE <- function(){
     geom_hline(yintercept=0,color="grey85") +
     geom_boxplot(alpha=.85, outlier.size=.4, outlier.alpha=.4, position=position_dodge(.75), width=.7) +
     scale_fill_manual(values=c("Short-Read Gene"="#7B8DC9","Long-Read Isoform"="#7BB07B")) +
-    labs(x="Cell Type", y="Posterior Mean logFC (SMG1i Vs DMSO)", fill=NULL) +
+    # wrapped: the single-line title was clipped at both ends once R2-9 raised
+    # the axis-title size to 17 pt on a 4 in tall panel.
+    labs(x="Cell Type", y="Posterior Mean logFC\n(SMG1i Vs DMSO)", fill=NULL) +
     coord_cartesian(ylim=c(0, quantile(nmd$logFC,.99,na.rm=TRUE))) +
     THEME + theme(legend.position="top", panel.grid=element_blank())
 
@@ -184,55 +239,92 @@ panelDE <- function(){
   sh <- ft[, .(n_cts=uniqueN(ct)), by=.(analysis,feature)]
   shl <- merge(ft, sh, by=c("analysis","feature")); shl[, bin:=factor(as.character(n_cts), levels=as.character(1:4))]
   ss <- shl[, .(n=.N), by=.(analysis,ct,bin)]; ss[, ct:=factor(ct,CT_LEVELS)]
-  tot <- ss[, .(n_total=sum(n), pct=round(100*sum(n[bin=="1"])/sum(n),1)), by=.(analysis,ct)]
+  # ===================================================================
+  # E — folded in from make_panelE_v2.R on 2026-11-16. That fix lived in a
+  # SEPARATE script, so running make_panels.R used to silently regress panel E
+  # to the version R1 complained about. Both reviewer points are handled here:
+  #
+  # R1-m6d "the 19,803 core target isoforms number could be marked in the
+  #         barplot shown in Fig 1E"
+  #   -> dashed reference line at the core count, per facet, with an inline
+  #      label. The "4 (all)" segment is the bottom of every stack, so one line
+  #      sits exactly on its top edge in all four bars.
+  #
+  # R1-m6e "the numbers and percentages are confusing. Numbers seem to
+  #         correspond to total isoforms, while percentages seem to correspond
+  #         to the proportion that is unique."
+  #   -> the per-bar label was comma(n_total) + "(" + pct-unique + "%)": the
+  #      column TOTAL paired with the share of the BOTTOM category only. Two
+  #      different quantities in one label. Both now refer to the SAME quantity,
+  #      the cell type-specific (shared-in-1) group.
+  # ===================================================================
+  core_lr <- sh[analysis=="Long-Read Isoform" & n_cts==4, .N]
+  core_sr <- sh[analysis=="Short-Read Gene"   & n_cts==4, .N]
+  stopifnot(core_lr == 19803L)
+  stopifnot(sh[analysis=="Long-Read Isoform" & n_cts==1, .N] == 9154L)
+  stopifnot(sh[analysis=="Long-Read Isoform", .N] == 34387L)
+  stopifnot(sh[analysis=="Short-Read Gene",   .N] == 3736L)
+  # a single line can only mark the core if that segment is identical in every bar
+  stopifnot(length(unique(ss[analysis=="Long-Read Isoform" & bin=="4", n])) == 1L)
+  cat("  [E] regression guards passed: core LR =", core_lr, " core SR =", core_sr, "\n")
+
+  ref <- data.table(
+    analysis = factor(c("Short-Read Gene","Long-Read Isoform"),
+                      c("Short-Read Gene","Long-Read Isoform")),
+    yint = c(core_sr, core_lr),
+    lab  = c(paste0(comma(core_sr), " core"), paste0(comma(core_lr), " core")))
+
+  lab_dt <- ss[, .(n_total=sum(n), n_spec=sum(n[bin=="1"])), by=.(analysis,ct)]
+  lab_dt[, pct := round(100*n_spec/n_total, 1)]
+  lab_dt[, lab := paste0(comma(n_spec), "\n(", pct, "%)")]
+
   fp <- c("1"="#D6604D","2"="#92C5DE","3"="#4393C3","4"="#2166AC")
   pE <- ggplot(ss, aes(ct,n,fill=bin)) + geom_col(alpha=.9,width=.7) +
-    geom_text(data=tot, aes(ct,n_total,label=paste0(comma(n_total),"\n(",pct,"%)"),fill=NULL),
-              vjust=-.2, size=2.7, lineheight=.85) +
+    geom_text(data=lab_dt, aes(ct, n_total, label=lab, fill=NULL),
+              vjust=-.2, size=3.3, lineheight=.85) +
+    geom_hline(data=ref, aes(yintercept=yint),
+               linetype="dashed", linewidth=.45, colour="grey25") +
+    geom_label(data=ref, aes(x=0.40, y=yint, label=lab), inherit.aes=FALSE,
+               hjust=0, vjust=-0.30, size=3.4, fontface="bold", colour="grey15",
+               fill="white", alpha=0.85, label.size=0,
+               label.padding=unit(0.10,"lines")) +
     facet_wrap(~analysis, ncol=2, scales="free_y") +
     scale_fill_manual(values=fp, name="Shared in # CTs", labels=c("1"="1 (unique)","2"="2","3"="3","4"="4 (all)")) +
-    scale_y_continuous(labels=comma, expand=expansion(mult=c(0,.18))) +
+    scale_y_continuous(labels=comma, expand=expansion(mult=c(0,.20))) +
     labs(x="Cell Type", y="Number Of Features") +
     guides(fill=guide_legend(nrow=1)) +
     THEME + theme(legend.position="top", panel.grid=element_blank())
   list(D=pD, E=pE)
 }
 
-# =====================================================================
-# F — KEGG ER pathway (LAE): pad the frameless pathview PNG to the 6x4 cell
-#     directly with magick (NO ggplot, so NO panel border around it).
-# =====================================================================
-writeF <- function(out){
-  f <- file.path(OUT_DIR, "hsa04141.LAE.png")
-  if (!file.exists(f)) { cat("  [F] hsa04141.LAE.png missing\n"); return(invisible()) }
-  W <- as.integer(CELL_W*300); H <- as.integer(CELL_H*300)   # 6x4 in @300dpi
-  img <- magick::image_read(f)
-  inf <- magick::image_info(img); b <- 2L                    # KEGG bakes a 1px black frame
-  img <- magick::image_crop(img, sprintf("%dx%d+%d+%d", inf$width-2*b, inf$height-2*b, b, b))
-  # label the KEGG color key (top-right) as logFC
-  img <- magick::image_annotate(img, "logFC", size=30, weight=700, color="black",
-                                gravity="northwest", location="+900+12")
-  img <- magick::image_resize(img, paste0(W, "x", H))                 # fit, keep aspect
-  img <- magick::image_extent(img, paste0(W, "x", H), color="white", gravity="center")
-  magick::image_write(img, out)
-  cat("  wrote", basename(out), "(frameless)\n")
-}
-
 # ---- build all panels, save each at the multipanel system's uniform cell ----
 # (figures/multipanel convention: CELL_W x CELL_H = 6.0 x 4.0 in, NO tight bbox,
 #  so the composite GridSpec(3,2) has identical cells with zero distortion.)
 CELL_W <- 6.0; CELL_H <- 4.0
+if (!HAVE_HEXBIN)
+  cat("NOTE: hexbin not installed -- panel A uses geom_bin2d (squares) instead\n",
+      "      of geom_hex (hexagons). Install hexbin to restore the published look.\n")
+
 pA<-run(panelA,"A"); pB<-run(panelB,"B"); pC<-run(panelC,"C")
 de<-run(panelDE,"D/E"); pD<-de$D; pE<-de$E
 blank <- function() ggplot()+theme_void()
-panels <- list(A=pA, B=pB, C=pC, D=pD, E=pE)          # A-E are ggplots
+
+# 2026-11-16: panel F (KEGG ER pathway) REMOVED from Figure 1 -- it moves to the
+# supplement. Figure 1 is now A-E. A-D keep the 6x4 cell; E is rendered at FULL
+# WIDTH (12x4) because it is a two-facet plot that now occupies row 3 alone.
+# writeF() and the magick dependency went with it; hsa04141.*.png are untouched
+# on disk for the supplementary figure.
+panels <- list(A=pA, B=pB, C=pC, D=pD)
 files  <- c(A="panelA_correlation.png", B="panelB_landscape.png",
-            C="panelC_volcano.png",    D="panelD_logfc_box.png",
-            E="panelE_sharing.png")
+            C="panelC_volcano.png",    D="panelD_logfc_box.png")
 for (k in names(panels)) {
   p <- panels[[k]]; if (is.null(p)) p <- blank()
   ggsave(file.path(OUT_DIR, files[k]), p, width = CELL_W, height = CELL_H, dpi = 300, bg = "white")
   cat("  wrote", files[k], "\n")
 }
-writeF(file.path(OUT_DIR, "panelF_pathway.png"))      # F via magick, no frame
-cat("Panels saved at", CELL_W, "x", CELL_H, "in. Compose with figure_composite.py\n")
+if (is.null(pE)) pE <- blank()
+ggsave(file.path(OUT_DIR, "panelE_sharing.png"), pE,
+       width = CELL_W * 2, height = CELL_H, dpi = 300, bg = "white")
+cat("  wrote panelE_sharing.png (full width", CELL_W*2, "x", CELL_H, "in)\n")
+cat("Figure 1 is now A-E; panel F (KEGG) removed to the supplement.\n")
+cat("Compose with figure_composite.py\n")

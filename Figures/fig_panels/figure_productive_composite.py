@@ -15,7 +15,11 @@ plt.rcParams["font.sans-serif"] = ["Arial","Helvetica Neue","Helvetica","DejaVu 
 plt.rcParams["pdf.fonttype"] = 42; plt.rcParams["ps.fonttype"] = 42
 LBL_FS = 22
 
-TOP = {"A": "panelA_outputlost.png", "B": "panelB_nmd_vs_nonmd.png"}
+# 2026-12-04 (R3-5): panel A now reports output lost restricted to NMD susceptible
+# isoforms with signed differences, replacing the positive-only all-isoform measure.
+# Built by ../make_PTL_R3-5.R. The superseded panel stays as panelA_outputlost.png;
+# the previous composite is figure_productive_composite_BACKUP_2026-12-04.*
+TOP = {"A": "panelA_outputlost_revised.png", "B": "panelB_nmd_vs_nonmd.png"}
 ROWS = {"C": "gene_row_SHMT2.png", "D": "gene_row_SRSF2.png", "E": "gene_row_PCNA.png"}
 
 def place(ax, png, letter):

@@ -1,13 +1,17 @@
 """
-SR/LR overview composite — 2x3 uniform multipanel layout.
-Mirrors figures/multipanel/figure3_isopair_and_ptc/figure3_composite.py:
-each panel PNG is rendered at CELL_W x CELL_H (6.0 x 4.0 in) by make_panels.R,
-then laid out in a GridSpec(3, 2) of identical cells (zero aspect distortion),
-panel letters at 22 pt bold, no frames.
+Figure 1 composite — A-E.
+
+2026-11-16: panel F (KEGG ER protein-processing pathway) was REMOVED from
+Figure 1 and moves to the supplement. The layout was a GridSpec(3, 2) of six
+identical 6x4 in cells; dropping F would have left a hole in row 3, so panel E
+now SPANS both columns of row 3 and is rendered by make_panels.R at 12x4 in.
+Nothing is stretched: every panel is still placed at its own aspect ratio.
 
   Row 1: A SR vs LR correlation   | B isoform landscape sharing
-  Row 2: C DIE volcano            | D productive logFC SR vs LR
-  Row 3: E NMD-susceptible sharing| F KEGG ER pathway (LAE)
+  Row 2: C DIE volcano            | D NMD logFC SR vs LR
+  Row 3: E NMD-susceptible sharing (full width)
+
+Previous version kept at figure_composite_BACKUP_2026-11-16.py.
 """
 
 import sys
@@ -18,7 +22,6 @@ import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 
 HERE = Path(__file__).resolve().parent
-# shared figure lib from the repo clone
 LIB = Path("../repo_clone_test/nmd_isopair_analysis/figures/lib").resolve()
 if LIB.exists():
     sys.path.insert(0, str(LIB))
@@ -33,43 +36,45 @@ LBL_COLOR = "#111111"
 CELL_W, CELL_H = 6.0, 4.0
 N_COLS, N_ROWS = 2, 3
 
-PANELS = {
-    "A": "panelA_correlation.png",
-    "B": "panelB_landscape.png",
-    "C": "panelC_volcano.png",
-    "D": "panelD_logfc_box.png",
-    "E": "panelE_sharing.png",
-    "F": "panelF_pathway.png",
-}
-ROWS = [["A", "B"], ["C", "D"], ["E", "F"]]
+# (letter, filename, row, col-slice)
+PANELS = [
+    ("A", "panelA_correlation.png", 0, slice(0, 1)),
+    ("B", "panelB_landscape.png",   0, slice(1, 2)),
+    ("C", "panelC_volcano.png",     1, slice(0, 1)),
+    ("D", "panelD_logfc_box.png",   1, slice(1, 2)),
+    ("E", "panelE_sharing.png",     2, slice(0, 2)),   # full width
+]
 
 
 def build_figure():
-    paths = {k: HERE / v for k, v in PANELS.items()}
+    missing = [f for _, f, _, _ in PANELS if not (HERE / f).exists()]
+    if missing:
+        raise SystemExit("missing panel PNGs: " + ", ".join(missing))
+
     fig = plt.figure(figsize=(CELL_W * N_COLS, CELL_H * N_ROWS))
     gs = GridSpec(N_ROWS, N_COLS, figure=fig,
                   hspace=0.10, wspace=0.02,
                   left=0.005, right=0.995, top=0.96, bottom=0.005)
-    for ri, row in enumerate(ROWS):
-        for ci, letter in enumerate(row):
-            ax = fig.add_subplot(gs[ri, ci])
-            ax.imshow(mpimg.imread(str(paths[letter])), aspect="auto")
-            ax.set_xticks([]); ax.set_yticks([])
-            for s in ax.spines.values():
-                s.set_visible(False)
-            ax.text(-0.005, 1.02, letter, transform=ax.transAxes,
-                    fontsize=LBL_FS, fontweight="bold", color=LBL_COLOR,
-                    ha="left", va="bottom")
+    for letter, fname, row, cols in PANELS:
+        ax = fig.add_subplot(gs[row, cols])
+        ax.imshow(mpimg.imread(str(HERE / fname)), aspect="auto")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for s in ax.spines.values():
+            s.set_visible(False)
+        ax.text(-0.005, 1.02, letter, transform=ax.transAxes,
+                fontsize=LBL_FS, fontweight="bold", color=LBL_COLOR,
+                ha="left", va="bottom")
     return fig
 
 
 def main():
     fig = build_figure()
     pdf = HERE / "figure_composite.pdf"
-    png = HERE / "figure_composite.png"
+    png = HERE / "Figure_composite.png"
     fig.savefig(pdf, facecolor="white")
     fig.savefig(png, dpi=300, facecolor="white")
-    print(f"Saved: {pdf.name} and {png.name}")
+    print(f"Saved: {pdf.name} and {png.name}  (panels A-E, F removed)")
 
 
 if __name__ == "__main__":

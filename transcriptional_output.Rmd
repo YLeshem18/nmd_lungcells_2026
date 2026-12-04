@@ -22,6 +22,31 @@ options(bitmapType = "cairo")
 
 # Overview
 
+> **SUPERSEDED FOR THE 2026 REVISION — reviewer 3, item 9.** The measure computed
+> below sums only POSITIVE deltas across ALL isoforms. The reviewer's objection is
+> that this "captures induction and noise and is biased upward", and it is correct:
+> because CPM is compositional, the SIGNED sum over all isoforms is identically zero,
+> so the one-sided sum is doing the whole job and any variable isoform contributes
+> regardless of its average direction.
+>
+> The revised measure restricts the numerator to NMD susceptible isoforms, which
+> removes the need for a one-sided sum:
+>
+> `PTL_c = sum_d sum_{i in NMD(c)} (CPM_Smg1i(i,d) - CPM_DMSO(i,d)) / sum_d sum_{all i} CPM_Smg1i(i,d)`
+>
+> It is implemented in `Figures/make_PTL_R3-5.R`, which asserts the published
+> all-isoform values (14.4 AT2, 18.2 LAE) before restricting and stops if they do not
+> reproduce. Revised values: **AT2 4.58, LAE 9.93, FB 3.00, MV 6.03**.
+>
+> This chunk is retained because it reproduces the PUBLISHED numbers (PTL-iso
+> 14.4–18.2%, PTL-gene 11.1–12.5%) and those remain the reference the revision is
+> measured against. Use `make_PTL_R3-5.R` for the revised figure and text.
+>
+> Note on PTL-gene: it is computed HERE, from long-read isoform CPM aggregated to
+> genes via `rowsum(group = dge$genes$gene_id)` — **not** from short-read gene counts.
+> A short-read gene-level version is a different measurement and is not comparable to
+> 11.1–12.5%; see `revision_2026/R3-5/`.
+
 This report quantifies how much of the long-read transcriptome's output is
 suppressed by NMD under DMSO conditions, by measuring how much of each
 isoform's (and gene's) Smg1i CPM appears only after NMD inhibition.

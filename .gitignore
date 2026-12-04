@@ -7,3 +7,6 @@
 !*.md
 !.gitignore
 !LICENSE
+revision_2026/_out/
+__pycache__/
+*.pyc
