@@ -31,7 +31,9 @@ suppressPackageStartupMessages({
 })
 options(bitmapType = "cairo")
 
-SC  <- "C:/Users/CHANNI~1.PC0/AppData/Local/Temp/claude/70845d37ef928733/4e93fa46-2665-43d3-8faf-c1e22270c281/scratchpad"
+source(file.path(if (nzchar(Sys.getenv("NMD_PROJ"))) Sys.getenv("NMD_PROJ") else ".",
+                 "revision_2026", "_lib", "paths.R"))
+SC  <- nmd_revision_out()   # where the r13b_*.py steps write their CSVs
 OUT <- "fig_panels"; dir.create(OUT, recursive = TRUE, showWarnings = FALSE)
 
 CT_LEVELS <- c("AT2", "LAE", "FB", "MV")
