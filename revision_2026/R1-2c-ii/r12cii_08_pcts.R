@@ -15,14 +15,27 @@
 #   - junctions deduplicated on the FULL intron id (chr:start:end:clu), since the
 #     same coordinate triple can sit in more than one cluster
 suppressPackageStartupMessages({library(data.table)})
+# Locate _lib/paths.R relative to THIS script by walking up, so that the code
+# tree and the data tree may live in different places. NMD_PROJ is then only
+# needed to point at the data (see _lib/paths.R).
+local({
+  a <- commandArgs(trailingOnly = FALSE)
+  f <- sub("^--file=", "", a[grep("^--file=", a)])
+  d <- if (length(f)) dirname(normalizePath(f)) else getwd()
+  repeat {
+    p <- file.path(d, "_lib", "paths.R")
+    if (file.exists(p)) { source(p, local = globalenv()); break }
+    nd <- dirname(d)
+    if (nd == d) stop("cannot locate _lib/paths.R above ", getwd())
+    d <- nd
+  }
+})
 SP <- nmd_revision_out()
 B  <- nmd_proj()
 CT <- c("AT2","LAE","FB","MV"); SR <- c(AT2="at2", LAE="dd", FB="fb", MV="mv")
 strip_ver <- function(x) gsub("\\.[0-9]+", "", x)
 expand <- function(v) unique(unlist(strsplit(unique(v[!is.na(v)]), "[|:]+")))
 
-source(file.path(if (nzchar(Sys.getenv("NMD_PROJ"))) Sys.getenv("NMD_PROJ") else ".",
-                 "revision_2026", "_lib", "paths.R"))
 gi <- fread(file.path(SP, "gene_iso.tsv")); gi[, gene_id := strip_ver(gene_id)]
 res <- readRDS(file.path(SP, "r12cii_junctions.rds"))
 

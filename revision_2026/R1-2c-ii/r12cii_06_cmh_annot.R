@@ -4,6 +4,21 @@
 # biology, it should collapse once annotated and novel-only junctions are compared
 # separately. If it survives in BOTH strata, it is not a structural artifact.
 suppressPackageStartupMessages({library(data.table)})
+# Locate _lib/paths.R relative to THIS script by walking up, so that the code
+# tree and the data tree may live in different places. NMD_PROJ is then only
+# needed to point at the data (see _lib/paths.R).
+local({
+  a <- commandArgs(trailingOnly = FALSE)
+  f <- sub("^--file=", "", a[grep("^--file=", a)])
+  d <- if (length(f)) dirname(normalizePath(f)) else getwd()
+  repeat {
+    p <- file.path(d, "_lib", "paths.R")
+    if (file.exists(p)) { source(p, local = globalenv()); break }
+    nd <- dirname(d)
+    if (nd == d) stop("cannot locate _lib/paths.R above ", getwd())
+    d <- nd
+  }
+})
 SP <- nmd_revision_out()
 CT <- c("AT2","LAE","FB","MV")
 
@@ -22,8 +37,6 @@ cmh <- function(K) {
   list(k=dim(tab)[3], n=nrow(K), or=m$estimate, lo=m$conf.int[1], hi=m$conf.int[2], p=m$p.value)
 }
 
-source(file.path(if (nzchar(Sys.getenv("NMD_PROJ"))) Sys.getenv("NMD_PROJ") else ".",
-                 "revision_2026", "_lib", "paths.R"))
 cat("=== Q2 compatibility by annotation status (gaining junctions) ===\n\n")
 comp <- list(); strat <- list()
 for (ct in CT) {

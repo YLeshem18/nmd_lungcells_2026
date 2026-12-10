@@ -215,7 +215,20 @@ stopifnot(b$n_in == 25955L, b$union == 3736L,
 cat("\nBASELINE REPRODUCES THE PUBLISHED GENE-LEVEL OUTPUT EXACTLY (13/13 checks)\n")
 
 for (dd in sort(smp[cell == "LAE", unique(donor)])) { out[[dd]] <- run_one(dd); fmt(out[[dd]]) }
-source(file.path(if (nzchar(Sys.getenv("NMD_PROJ"))) Sys.getenv("NMD_PROJ") else ".",
-                 "revision_2026", "_lib", "paths.R"))
+# Locate _lib/paths.R relative to THIS script by walking up, so that the code
+# tree and the data tree may live in different places. NMD_PROJ is then only
+# needed to point at the data (see _lib/paths.R).
+local({
+  a <- commandArgs(trailingOnly = FALSE)
+  f <- sub("^--file=", "", a[grep("^--file=", a)])
+  d <- if (length(f)) dirname(normalizePath(f)) else getwd()
+  repeat {
+    p <- file.path(d, "_lib", "paths.R")
+    if (file.exists(p)) { source(p, local = globalenv()); break }
+    nd <- dirname(d)
+    if (nd == d) stop("cannot locate _lib/paths.R above ", getwd())
+    d <- nd
+  }
+})
 saveRDS(out, file.path(nmd_revision_out(), "donor_control_gene.rds"))
 cat("\nwrote", file.path(nmd_revision_out(), "donor_control_gene.rds"), "\n")

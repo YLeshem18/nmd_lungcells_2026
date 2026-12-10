@@ -23,8 +23,21 @@ suppressPackageStartupMessages(library(data.table))
 #  B6 A1b's decile tables printed bare percentages, including 100% on n=1.
 #     Denominators are printed and cells with n < 10 are suppressed.
 # Plus: the n_iso-matched control replacing the circular decile rationale, the
-source(file.path(if (nzchar(Sys.getenv("NMD_PROJ"))) Sys.getenv("NMD_PROJ") else ".",
-                 "revision_2026", "_lib", "paths.R"))
+# Locate _lib/paths.R relative to THIS script by walking up, so that the code
+# tree and the data tree may live in different places. NMD_PROJ is then only
+# needed to point at the data (see _lib/paths.R).
+local({
+  a <- commandArgs(trailingOnly = FALSE)
+  f <- sub("^--file=", "", a[grep("^--file=", a)])
+  d <- if (length(f)) dirname(normalizePath(f)) else getwd()
+  repeat {
+    p <- file.path(d, "_lib", "paths.R")
+    if (file.exists(p)) { source(p, local = globalenv()); break }
+    nd <- dirname(d)
+    if (nd == d) stop("cannot locate _lib/paths.R above ", getwd())
+    d <- nd
+  }
+})
 # residual expression-gradient control, the MH permutation calibration, the
 # population note, permutation p floors, and the bin-score bug.
 # =====================================================================

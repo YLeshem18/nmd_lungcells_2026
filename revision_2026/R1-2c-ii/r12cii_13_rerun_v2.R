@@ -3,6 +3,21 @@
 # (composite "::" gene ids split; 17,142 tested genes, 7,139 NMD susceptible).
 # The earlier run used first-gene-only and matched the OLD manuscript values.
 suppressPackageStartupMessages({library(data.table)})
+# Locate _lib/paths.R relative to THIS script by walking up, so that the code
+# tree and the data tree may live in different places. NMD_PROJ is then only
+# needed to point at the data (see _lib/paths.R).
+local({
+  a <- commandArgs(trailingOnly = FALSE)
+  f <- sub("^--file=", "", a[grep("^--file=", a)])
+  d <- if (length(f)) dirname(normalizePath(f)) else getwd()
+  repeat {
+    p <- file.path(d, "_lib", "paths.R")
+    if (file.exists(p)) { source(p, local = globalenv()); break }
+    nd <- dirname(d)
+    if (nd == d) stop("cannot locate _lib/paths.R above ", getwd())
+    d <- nd
+  }
+})
 SP <- nmd_revision_out()
 B  <- nmd_proj()
 CT <- c("AT2","LAE","FB","MV"); SR <- c(AT2="at2", LAE="dd", FB="fb", MV="mv")
@@ -14,8 +29,6 @@ res <- readRDS(file.path(SP, "r12cii_junctions.rds"))
 ex  <- fread(file.path(SP, "r12c_ctspec.csv"))[, .(ct, gene, gene_cpm_dmso)]
 stopifnot(uniqueN(gi[n_iso_nmd > 0, gene_id]) == 7139L)
 
-source(file.path(if (nzchar(Sys.getenv("NMD_PROJ"))) Sys.getenv("NMD_PROJ") else ".",
-                 "revision_2026", "_lib", "paths.R"))
 cat("=== Q1, recomputed on the current mapping ===\n")
 q1 <- list()
 for (ct0 in CT) {

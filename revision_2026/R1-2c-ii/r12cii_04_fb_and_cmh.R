@@ -14,11 +14,24 @@
 #     margin AND CMH OR >= 1.5, p < 0.05). It was never run, so the rule has not
 #     actually been evaluated.
 suppressPackageStartupMessages({library(data.table); library(edgeR)})
+# Locate _lib/paths.R relative to THIS script by walking up, so that the code
+# tree and the data tree may live in different places. NMD_PROJ is then only
+# needed to point at the data (see _lib/paths.R).
+local({
+  a <- commandArgs(trailingOnly = FALSE)
+  f <- sub("^--file=", "", a[grep("^--file=", a)])
+  d <- if (length(f)) dirname(normalizePath(f)) else getwd()
+  repeat {
+    p <- file.path(d, "_lib", "paths.R")
+    if (file.exists(p)) { source(p, local = globalenv()); break }
+    nd <- dirname(d)
+    if (nd == d) stop("cannot locate _lib/paths.R above ", getwd())
+    d <- nd
+  }
+})
 SP <- nmd_revision_out()
 CT <- c("AT2","LAE","FB","MV"); ARM <- c(AT2="AT2", LAE="DD", FB="FB", MV="MV")
 
-source(file.path(if (nzchar(Sys.getenv("NMD_PROJ"))) Sys.getenv("NMD_PROJ") else ".",
-                 "revision_2026", "_lib", "paths.R"))
 fitct <- function(a, drop_donor = NULL) {
   pc <- fread(file.path(SP, paste0("perind_", a, ".txt")), sep=" ", header=TRUE)
   idcol <- names(pc)[1]; samples <- setdiff(names(pc), idcol)

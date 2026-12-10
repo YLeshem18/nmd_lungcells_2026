@@ -3,6 +3,21 @@
 # Adds what make_SF_depth_R1-2a.R does not: the DMSO-ONLY depth ranking, because
 # Fig 1B / para 94 is a DMSO-only analysis and the SF currently averages all 26.
 suppressPackageStartupMessages({library(data.table); library(scales)})
+# Locate _lib/paths.R relative to THIS script by walking up, so that the code
+# tree and the data tree may live in different places. NMD_PROJ is then only
+# needed to point at the data (see _lib/paths.R).
+local({
+  a <- commandArgs(trailingOnly = FALSE)
+  f <- sub("^--file=", "", a[grep("^--file=", a)])
+  d <- if (length(f)) dirname(normalizePath(f)) else getwd()
+  repeat {
+    p <- file.path(d, "_lib", "paths.R")
+    if (file.exists(p)) { source(p, local = globalenv()); break }
+    nd <- dirname(d)
+    if (nd == d) stop("cannot locate _lib/paths.R above ", getwd())
+    d <- nd
+  }
+})
 B <- nmd_proj()
 CT_LEVELS <- c("AT2","LAE","FB","MV")
 
@@ -16,8 +31,6 @@ d <- d[arm %in% c("AT","DD","FB","MV")]
 d[, ct := factor(c(AT="AT2", DD="LAE", FB="FB", MV="MV")[arm], CT_LEVELS)]
 stopifnot(nrow(d)==26L, uniqueN(d$sample)==26L)
 
-source(file.path(if (nzchar(Sys.getenv("NMD_PROJ"))) Sys.getenv("NMD_PROJ") else ".",
-                 "revision_2026", "_lib", "paths.R"))
 f <- function(x) sprintf("%.2f", x/1e6)
 cat("=== ALL 26 SAMPLES (what the SF plots) ===\n")
 a <- d[, .(n=.N, donors=uniqueN(donor), mean=mean(reads), sd=sd(reads),

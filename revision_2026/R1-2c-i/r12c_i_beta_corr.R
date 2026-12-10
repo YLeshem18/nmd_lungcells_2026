@@ -15,14 +15,27 @@
 # Call = lfsr < 0.05 & logFC > 0.
 # =====================================================================
 suppressPackageStartupMessages({library(data.table)})
+# Locate _lib/paths.R relative to THIS script by walking up, so that the code
+# tree and the data tree may live in different places. NMD_PROJ is then only
+# needed to point at the data (see _lib/paths.R).
+local({
+  a <- commandArgs(trailingOnly = FALSE)
+  f <- sub("^--file=", "", a[grep("^--file=", a)])
+  d <- if (length(f)) dirname(normalizePath(f)) else getwd()
+  repeat {
+    p <- file.path(d, "_lib", "paths.R")
+    if (file.exists(p)) { source(p, local = globalenv()); break }
+    nd <- dirname(d)
+    if (nd == d) stop("cannot locate _lib/paths.R above ", getwd())
+    d <- nd
+  }
+})
 D <- nmd_fig_data()
 CT <- c("AT2", "LAE", "FB", "MV")
 SR <- c(AT2 = "at2", LAE = "dd", FB = "fb", MV = "mv")
 LR <- c(AT2 = "at",  LAE = "dd", FB = "fb", MV = "mv")
 sv <- function(x) sub("\\.\\d+$", "", x)
 
-source(file.path(if (nzchar(Sys.getenv("NMD_PROJ"))) Sys.getenv("NMD_PROJ") else ".",
-                 "revision_2026", "_lib", "paths.R"))
 rd <- function(f) {
   d <- fread(f)
   d[, .(gene = sv(ensembl_gene_id_version), logFC, lfsr = adj.P.Val,
@@ -118,6 +131,5 @@ print(all[called_sr == 1 | called_lr == 1,
           .(genes = .N, pct_same_sign = round(100 * mean(sign(logFC_sr) == sign(logFC_lr)), 1),
             pct_both_positive = round(100 * mean(logFC_sr > 0 & logFC_lr > 0), 1)), by = ct])
 
-fwrite(all, file.path(nmd_revision_out(),
-                      "4e93fa46-2665-43d3-8faf-c1e22270c281/scratchpad/r12c_i_betas.csv"))
+fwrite(all, file.path(nmd_revision_out(), "r12c_i_betas.csv"))
 cat("\nwrote r12c_i_betas.csv\n")

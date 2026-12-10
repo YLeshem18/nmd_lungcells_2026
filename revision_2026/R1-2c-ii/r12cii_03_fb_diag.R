@@ -4,6 +4,21 @@
 # 029T parse correctly despite the "_clean" suffix). Look at normalisation,
 # dispersion and the logFC distribution, with AT2 alongside as the contrast.
 suppressPackageStartupMessages({library(data.table); library(edgeR)})
+# Locate _lib/paths.R relative to THIS script by walking up, so that the code
+# tree and the data tree may live in different places. NMD_PROJ is then only
+# needed to point at the data (see _lib/paths.R).
+local({
+  a <- commandArgs(trailingOnly = FALSE)
+  f <- sub("^--file=", "", a[grep("^--file=", a)])
+  d <- if (length(f)) dirname(normalizePath(f)) else getwd()
+  repeat {
+    p <- file.path(d, "_lib", "paths.R")
+    if (file.exists(p)) { source(p, local = globalenv()); break }
+    nd <- dirname(d)
+    if (nd == d) stop("cannot locate _lib/paths.R above ", getwd())
+    d <- nd
+  }
+})
 SP <- nmd_revision_out()
 
 diag_ct <- function(a, label) {
@@ -22,8 +37,6 @@ diag_ct <- function(a, label) {
                    junction_reads = colSums(num),
                    cluster_reads  = colSums(den)))
 
-source(file.path(if (nzchar(Sys.getenv("NMD_PROJ"))) Sys.getenv("NMD_PROJ") else ".",
-                 "revision_2026", "_lib", "paths.R"))
   y <- DGEList(counts = as.matrix(num))
   keep <- filterByExpr(y, group = trt)
   cat(sprintf("\njunctions: %s total, %s kept by filterByExpr\n",

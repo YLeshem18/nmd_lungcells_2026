@@ -2,6 +2,21 @@ suppressPackageStartupMessages(library(data.table))
 # Gene-side background: do genes WITHOUT an NMD susceptible isoform also contain
 # a significant junction? With ~half of tested junctions significant, "contains
 # one" may not discriminate at all.
+# Locate _lib/paths.R relative to THIS script by walking up, so that the code
+# tree and the data tree may live in different places. NMD_PROJ is then only
+# needed to point at the data (see _lib/paths.R).
+local({
+  a <- commandArgs(trailingOnly = FALSE)
+  f <- sub("^--file=", "", a[grep("^--file=", a)])
+  d <- if (length(f)) dirname(normalizePath(f)) else getwd()
+  repeat {
+    p <- file.path(d, "_lib", "paths.R")
+    if (file.exists(p)) { source(p, local = globalenv()); break }
+    nd <- dirname(d)
+    if (nd == d) stop("cannot locate _lib/paths.R above ", getwd())
+    d <- nd
+  }
+})
 SP <- nmd_revision_out()
 strip_ver <- function(x) gsub("\\.[0-9]+", "", x)
 expand <- function(v) unique(unlist(strsplit(unique(v[!is.na(v)]), "[|:]+")))
@@ -20,5 +35,3 @@ for (ct0 in c("AT2","LAE","FB","MV")) {
       ct0, a, b, a/b, format(length(nmd), big.mark=","), format(length(nonnmd), big.mark=",")))
 }
 
-source(file.path(if (nzchar(Sys.getenv("NMD_PROJ"))) Sys.getenv("NMD_PROJ") else ".",
-                 "revision_2026", "_lib", "paths.R"))
